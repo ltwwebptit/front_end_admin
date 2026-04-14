@@ -1,58 +1,82 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Search, Edit, Trash2, X, CheckCircle } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Plus, Search, Edit, Trash2, X, CheckCircle, MessageCircleQuestion } from "lucide-react";
+import { apiFetch } from "@/utils/api";
 
 export default function FAQPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [toast, setToast] = useState("");
   
-  const [faqs, setFaqs] = useState([
-    { id: 1, q: "Làm thế nào để lấy lại mật khẩu?", a: "Vui lòng bấm vào màn hình đăng nhập và nhấn Quên..." },
-    { id: 2, q: "Làm sao tải file PDF về máy?", a: "Trong trang xem chi tiết văn bản, nhấn nút Tải v..." },
-    { id: 3, q: "Bản quyền hệ thống AI?", a: "Hệ thống thuộc bản quyền nội bộ..." },
-  ]);
+  const [faqs, setFaqs] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const [formData, setFormData] = useState({ q: "", a: "" });
+  useEffect(() => {
+    fetchFaqs();
+  }, []);
+
+  const fetchFaqs = async () => {
+    setLoading(true);
+    try {
+      const data = await apiFetch("/api/faq", { method: "GET" });
+      setFaqs(data || []);
+    } catch (err) {
+      showToast(err.message || "Lỗi tải FAQ");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const [formData, setFormData] = useState({ question: "", answer: "" });
 
   const handleOpenModal = (faq = null) => {
     if (faq) {
-      setFormData({ q: faq.q, a: faq.a });
+      setFormData({ question: faq.question, answer: faq.answer });
       setEditingId(faq.id);
     } else {
-      setFormData({ q: "", a: "" });
+      setFormData({ question: "", answer: "" });
       setEditingId(null);
     }
     setShowModal(true);
   };
 
-  const handleSave = () => {
-    if (!formData.q || !formData.a) {
+  const handleSave = async () => {
+    if (!formData.question || !formData.answer) {
       alert("Vui lòng điền đủ thông tin!");
       return;
     }
     
-    if (editingId) {
-      setFaqs(faqs.map(f => f.id === editingId ? { ...f, q: formData.q, a: formData.a } : f));
-      showToast("Đã cập nhật FAQ thành công!");
-    } else {
-      const newFaq = {
-        id: faqs.length ? Math.max(...faqs.map(f => f.id)) + 1 : 1,
-        q: formData.q,
-        a: formData.a
-      };
-      setFaqs([...faqs, newFaq]);
-      showToast("Đã lưu FAQ thành công!");
+    try {
+      if (editingId) {
+        await apiFetch(`/api/faq/${editingId}`, {
+          method: "PUT",
+          body: JSON.stringify(formData),
+        });
+        showToast("Đã cập nhật FAQ thành công!");
+      } else {
+        await apiFetch("/api/faq", {
+          method: "POST",
+          body: JSON.stringify(formData),
+        });
+        showToast("Đã lưu FAQ thành công!");
+      }
+      setShowModal(false);
+      fetchFaqs(); // Tải lại danh sách
+    } catch (err) {
+      showToast(err.message || "Lỗi khi lưu FAQ.");
     }
-    
-    setShowModal(false);
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (confirm("Bạn có chắc muốn xóa câu hỏi này?")) {
-      setFaqs(faqs.filter(f => f.id !== id));
-      showToast("Đã xóa FAQ!");
+      try {
+        await apiFetch(`/api/faq/${id}`, { method: "DELETE" });
+        showToast("Đã xóa FAQ!");
+        fetchFaqs();
+      } catch (err) {
+        showToast(err.message || "Lỗi khi xoá FAQ.");
+      }
     }
   };
 
@@ -71,6 +95,25 @@ export default function FAQPage() {
         <button className="btn-primary" onClick={() => handleOpenModal()}>
           <Plus size={18} /> Thêm FAQ mới
         </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-6" style={{ marginBottom: "2rem" }}>
+        {[
+          { title: "Tổng Câu Hỏi", value: faqs.length.toString(), color: "#F59E0B", icon: MessageCircleQuestion }
+        ].map((stat, idx) => {
+          const Icon = stat.icon;
+          return (
+            <div key={idx} className="card" style={{ padding: "1.5rem" }}>
+              <div className="flex justify-between items-center" style={{ marginBottom: "1rem" }}>
+                <span className="text-muted font-medium text-sm">{stat.title}</span>
+                <div style={{ backgroundColor: `${stat.color}15`, color: stat.color, padding: "0.5rem", borderRadius: "var(--radius-md)" }}>
+                  <Icon size={20} />
+                </div>
+              </div>
+              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{stat.value}</div>
+            </div>
+          );
+        })}
       </div>
 
       <div className="card">
@@ -92,12 +135,16 @@ export default function FAQPage() {
               </tr>
             </thead>
             <tbody>
-              {faqs.map((item) => (
+              {loading ? (
+                <tr><td colSpan="4" className="text-center py-4">Đang tải dữ liệu...</td></tr>
+              ) : faqs.length === 0 ? (
+                <tr><td colSpan="4" className="text-center py-4">Không có dữ liệu FAQ</td></tr>
+              ) : faqs.map((item) => (
                 <tr key={item.id}>
                   <td>#{item.id}</td>
-                  <td className="font-medium">{item.q}</td>
+                  <td className="font-medium">{item.question}</td>
                   <td className="text-muted" style={{ maxWidth: "400px", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
-                    {item.a}
+                    {item.answer}
                   </td>
                   <td>
                     <div className="flex gap-2">
@@ -109,9 +156,6 @@ export default function FAQPage() {
               ))}
             </tbody>
           </table>
-          {faqs.length === 0 && (
-            <div style={{ textAlign: "center", padding: "2rem", color: "var(--text-muted)" }}>Không có dữ liệu FAQ</div>
-          )}
         </div>
       </div>
 
@@ -132,8 +176,8 @@ export default function FAQPage() {
                   type="text" 
                   className="w-full" 
                   placeholder="Ví dụ: Làm thế nào để mở thẻ?" 
-                  value={formData.q}
-                  onChange={(e) => setFormData({...formData, q: e.target.value})}
+                  value={formData.question}
+                  onChange={(e) => setFormData({...formData, question: e.target.value})}
                 />
               </div>
 
@@ -143,8 +187,8 @@ export default function FAQPage() {
                   className="w-full" 
                   rows="5" 
                   placeholder="Câu trả lời tóm tắt cho khách hàng..."
-                  value={formData.a}
-                  onChange={(e) => setFormData({...formData, a: e.target.value})}
+                  value={formData.answer}
+                  onChange={(e) => setFormData({...formData, answer: e.target.value})}
                 ></textarea>
               </div>
 

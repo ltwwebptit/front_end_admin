@@ -1,37 +1,79 @@
 "use client";
 
-import { useState } from "react";
-import { Search, Edit, Trash2, X, CheckCircle } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Search, Edit, Trash2, X, CheckCircle, Users } from "lucide-react";
+import { apiFetch } from "@/utils/api";
 
 export default function UsersPage() {
   const [toast, setToast] = useState("");
   const [editModal, setEditModal] = useState({ open: false, user: null });
 
-  const [users, setUsers] = useState([
-    { id: 1, username: "admin_super", email: "admin@example.com", role: "Admin" },
-    { id: 2, username: "nguyen_van_a", email: "user2@example.com", role: "User" },
-    { id: 3, username: "tran_thib", email: "user3@example.com", role: "User" },
-    { id: 4, username: "le_van_c", email: "user4@example.com", role: "User" },
-    { id: 5, username: "admin_sub", email: "subadmin@example.com", role: "Admin" },
-  ]);
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [newUsersThisMonth, setNewUsersThisMonth] = useState(0);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
 
-  const [formRole, setFormRole] = useState("User");
+  useEffect(() => {
+    fetchUsers();
+    fetchMonthlyStats();
+  }, []);
+
+  const fetchUsers = async () => {
+    setLoading(true);
+    try {
+      const data = await apiFetch("/api/auth/users", { method: "GET" });
+      setUsers(data || []);
+    } catch (err) {
+      showToast(err.message || "Không thể tải danh sách người dùng.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchMonthlyStats = async () => {
+    try {
+      const now = new Date();
+      const data = await apiFetch(
+        `/api/auth/stats/monthly-users?month=${now.getMonth() + 1}&year=${now.getFullYear()}`,
+        { method: "GET" }
+      );
+      setNewUsersThisMonth(data?.count || 0);
+    } catch (err) {
+      console.warn("Không lấy được thống kê tháng:", err);
+    }
+  };
+
+  const [formRole, setFormRole] = useState("CUSTOMER");
 
   const handleEdit = (u) => {
     setEditModal({ open: true, user: u });
-    setFormRole(u.role);
+    setFormRole(u.rolename || "CUSTOMER");
   };
 
-  const handleUpdateRole = () => {
-    setUsers(users.map(u => u.id === editModal.user.id ? { ...u, role: formRole } : u));
-    setEditModal({ open: false, user: null });
-    showToast("Đã cập nhật quyền truy cập!");
+  const handleUpdateRole = async () => {
+    try {
+      await apiFetch(`/api/auth/users/${editModal.user.userId}/role`, {
+        method: "PUT",
+        body: JSON.stringify({ role: formRole }),
+      });
+      showToast("Đã cập nhật quyền thành công!");
+      setEditModal({ open: false, user: null });
+      fetchUsers();
+    } catch (err) {
+      showToast(err.message || "Lỗi khi cập nhật quyền.");
+    }
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (confirm("Xóa vĩnh viễn người dùng này khỏi hệ thống?")) {
-      setUsers(users.filter(u => u.id !== id));
-      showToast("Đã xóa người dùng.");
+      try {
+        await apiFetch(`/api/auth/users/${id}`, { method: "DELETE" });
+        showToast("Đã xóa người dùng thành công!");
+        fetchUsers();
+      } catch (err) {
+        showToast(err.message || "Lỗi khi xóa người dùng.");
+      }
     }
   };
 
@@ -39,6 +81,16 @@ export default function UsersPage() {
     setToast(msg);
     setTimeout(() => setToast(""), 3000);
   };
+
+  // Lọc theo search + role
+  const filteredUsers = users.filter((u) => {
+    const matchSearch =
+      !searchTerm ||
+      u.username?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      u.email?.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchRole = !roleFilter || u.rolename === roleFilter;
+    return matchSearch && matchRole;
+  });
 
   return (
     <div className="flex-col w-full h-full">
@@ -49,16 +101,43 @@ export default function UsersPage() {
         </div>
       </div>
 
+      <div className="grid grid-cols-3 gap-6" style={{ marginBottom: "2rem" }}>
+        {[
+          { title: "Tổng Người Dùng", value: users.length.toString(), color: "#3B82F6", icon: Users },
+          { title: "Người dùng mới (Tháng này)", value: `+${newUsersThisMonth}`, color: "#10B981", icon: Users },
+          { title: "Tài khoản Admin", value: users.filter(u => u.rolename === 'ADMIN').length.toString(), color: "#F59E0B", icon: CheckCircle }
+        ].map((stat, idx) => {
+          const Icon = stat.icon;
+          return (
+            <div key={idx} className="card" style={{ padding: "1.5rem" }}>
+              <div className="flex justify-between items-center" style={{ marginBottom: "1rem" }}>
+                <span className="text-muted font-medium text-sm">{stat.title}</span>
+                <div style={{ backgroundColor: `${stat.color}15`, color: stat.color, padding: "0.5rem", borderRadius: "var(--radius-md)" }}>
+                  <Icon size={20} />
+                </div>
+              </div>
+              <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{stat.value}</div>
+            </div>
+          );
+        })}
+      </div>
+
       <div className="card">
         <div className="flex justify-between items-center" style={{ marginBottom: "1.5rem" }}>
           <div className="flex items-center gap-2" style={{ width: "300px", position: "relative" }}>
             <Search size={18} color="var(--text-muted)" style={{ position: "absolute", left: "12px" }} />
-            <input type="text" placeholder="Tìm kiếm người dùng..." style={{ width: "100%", paddingLeft: "36px" }} />
+            <input
+              type="text"
+              placeholder="Tìm kiếm người dùng..."
+              style={{ width: "100%", paddingLeft: "36px" }}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
           </div>
-          <select style={{ width: 150 }}>
+          <select style={{ width: 150 }} value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
             <option value="">Mọi quyền</option>
-            <option value="Admin">Admin</option>
-            <option value="User">User</option>
+            <option value="ADMIN">Admin</option>
+            <option value="CUSTOMER">User</option>
           </select>
         </div>
 
@@ -74,20 +153,24 @@ export default function UsersPage() {
               </tr>
             </thead>
             <tbody>
-              {users.map((item) => (
-                <tr key={item.id}>
-                  <td>#{item.id}</td>
+              {loading ? (
+                <tr><td colSpan="5" className="text-center py-4">Đang tải dữ liệu...</td></tr>
+              ) : filteredUsers.length === 0 ? (
+                <tr><td colSpan="5" className="text-center py-4">Chưa có người dùng nào.</td></tr>
+              ) : filteredUsers.map((item) => (
+                <tr key={item.userId}>
+                  <td>#{item.userId}</td>
                   <td className="font-medium">{item.username}</td>
                   <td className="text-muted">{item.email}</td>
                   <td>
-                    <span className={`badge ${item.role === 'Admin' ? 'badge-blue' : 'badge-success'}`}>
-                      {item.role}
+                    <span className={`badge ${item.rolename === 'ADMIN' ? 'badge-blue' : 'badge-success'}`}>
+                      {item.rolename || 'CUSTOMER'}
                     </span>
                   </td>
                   <td>
                     <div className="flex gap-2">
-                      <button className="btn-icon" onClick={() => handleEdit(item)}><Edit size={16} /></button>
-                      <button className="btn-icon danger" onClick={() => handleDelete(item.id)}><Trash2 size={16} /></button>
+                      <button className="btn-icon" onClick={() => handleEdit(item)} title="Sửa quyền"><Edit size={16} /></button>
+                      <button className="btn-icon danger" onClick={() => handleDelete(item.userId)} title="Xóa"><Trash2 size={16} /></button>
                     </div>
                   </td>
                 </tr>
@@ -103,7 +186,7 @@ export default function UsersPage() {
             <button className="btn-icon" style={{ position: "absolute", top: "1rem", right: "1rem" }} onClick={() => setEditModal({ open: false, user: null })}>
               <X size={20} />
             </button>
-            <h2 className="text-xl font-bold" style={{ marginBottom: "1.5rem" }}>Chỉnh sửa hồ sơ User #{editModal.user.id}</h2>
+            <h2 className="text-xl font-bold" style={{ marginBottom: "1.5rem" }}>Chỉnh sửa hồ sơ User #{editModal.user.userId}</h2>
             
             <form className="flex-col gap-4">
               <div>
@@ -119,8 +202,8 @@ export default function UsersPage() {
               <div>
                 <label className="text-sm font-medium" style={{ display: "block", marginBottom: "0.5rem" }}>Cấp quyền hệ thống (Role)</label>
                 <select className="w-full" value={formRole} onChange={(e) => setFormRole(e.target.value)}>
-                  <option value="Admin">Quản trị viên (Admin)</option>
-                  <option value="User">Khách hàng (User)</option>
+                  <option value="ADMIN">Quản trị viên (Admin)</option>
+                  <option value="CUSTOMER">Khách hàng (User)</option>
                 </select>
                 <p className="text-xs text-muted" style={{ marginTop: "0.5rem" }}>Chỉ Admin mới có thể truy cập trang quản trị này.</p>
               </div>

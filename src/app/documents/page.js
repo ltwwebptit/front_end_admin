@@ -1,70 +1,131 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Search, Filter, Edit, Trash2, X, CheckCircle } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Plus, Search, Filter, Edit, Trash2, X, CheckCircle, FileText, TrendingUp, ChevronLeft, ChevronRight } from "lucide-react";
+import { apiFetch } from "@/utils/api";
 
 export default function DocumentsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [toast, setToast] = useState("");
   
-  const [documents, setDocuments] = useState([
-    { id: 1, title: "Nghị định 100/2019/NĐ-CP", type: "Nghị định", agency: "Chính phủ", date: "2019-12-30", status: true, categoryId: "1", content: "Nội dung luật giao thông..." },
-    { id: 2, title: "Bộ luật Hình sự năm 2015", type: "Bộ luật", agency: "Quốc hội", date: "2015-11-27", status: true, categoryId: "1", content: "Nội dung luật hình sự..." },
-    { id: 3, title: "Nghị định 15/2020/NĐ-CP", type: "Nghị định", agency: "Chính phủ", date: "2020-02-03", status: false, categoryId: "2", content: "Nội dung..." },
-  ]);
+  const [pageData, setPageData] = useState({ content: [], totalPages: 0, totalElements: 0, number: 0 });
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [mostViewedDoc, setMostViewedDoc] = useState(null);
+  
+  const [searchTerm, setSearchTerm] = useState("");
+  const [currentPage, setCurrentPage] = useState(0);
 
-  const [formData, setFormData] = useState({ title: "", type: "", agency: "", date: "", categoryId: "", content: "", status: true });
+  // Thêm activeCount tạm thời bằng tay nếu /search không hỗ trợ status filter, 
+  // nhưng tổng số thì có thể lấy từ pageData.totalElements
+  const [totalActive, setTotalActive] = useState(0);
+
+  useEffect(() => {
+    fetchData(currentPage);
+  }, [currentPage]);
+
+  // Handle Search Input Debounce Option (Optional, here we just listen to Enter key or button)
+  const handleSearch = (e) => {
+    if (e.key === 'Enter') {
+      setCurrentPage(0);
+      fetchData(0);
+    }
+  };
+
+  const fetchData = async (pageNum) => {
+    setLoading(true);
+    try {
+      const kw = searchTerm ? `&keyword=${encodeURIComponent(searchTerm)}` : "";
+      const [docsPage, catsData, maxViewData, allDocsFallback] = await Promise.all([
+        apiFetch(`/api/legal-documents/search?page=${pageNum}&size=10${kw}`, { method: "GET" }),
+        apiFetch("/api/legal-categories", { method: "GET" }),
+        apiFetch("/api/legal-documents/getMaxcount", { method: "GET" }),
+        apiFetch("/api/legal-documents", { method: "GET" }) // Trick tạm để đếm "Còn hiệu lực"
+      ]);
+      setPageData(docsPage || { content: [], totalPages: 0, totalElements: 0, number: 0 });
+      setCategories(catsData || []);
+      setTotalActive(allDocsFallback?.filter(d => d.status)?.length || 0);
+
+      if (maxViewData && maxViewData.length > 0) {
+        setMostViewedDoc(maxViewData[0].title);
+      }
+    } catch (err) {
+      showToast(err.message || "Lỗi tải dữ liệu");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const [formData, setFormData] = useState({ title: "", type: "", agency: "", date: "", categoryId: "", content: "", link: "", status: true });
 
   const handleOpenModal = (doc = null) => {
     if (doc) {
       setFormData({ 
-        title: doc.title, 
-        type: doc.type, 
-        agency: doc.agency, 
-        date: doc.date, 
+        title: doc.title || "", 
+        type: doc.type || "", 
+        agency: doc.issuingAgency || "", 
+        date: doc.issueDate ? doc.issueDate.split('T')[0] : "", 
         categoryId: doc.categoryId || "", 
         content: doc.content || "", 
+        link: doc.link || "",
         status: doc.status 
       });
       setEditingId(doc.id);
     } else {
-      setFormData({ title: "", type: "", agency: "", date: "", categoryId: "", content: "", status: true });
+      setFormData({ title: "", type: "", agency: "", date: "", categoryId: "", content: "", link: "", status: true });
       setEditingId(null);
     }
     setShowModal(true);
   };
 
-  const handleSave = () => {
-    if (!formData.title || !formData.type) {
-      alert("Vui lòng điền đủ Tên và Loại văn bản!");
+  const handleSave = async () => {
+    if (!formData.title || !formData.type || !formData.categoryId) {
+      alert("Vui lòng điền đủ Tên, Loại văn bản và Danh mục!");
       return;
     }
 
-    if (editingId) {
-      setDocuments(documents.map(d => d.id === editingId ? { ...d, ...formData } : d));
-      showToast("Đã cập nhật Văn bản thành công!");
-    } else {
-      const newDoc = {
-        id: documents.length ? Math.max(...documents.map(d => d.id)) + 1 : 1,
-        title: formData.title,
-        type: formData.type,
-        agency: formData.agency || "Chính phủ",
-        date: formData.date || new Date().toISOString().split('T')[0],
-        status: formData.status,
-        categoryId: formData.categoryId,
-        content: formData.content
-      };
-      setDocuments([newDoc, ...documents]);
-      showToast("Đã lưu Văn bản thành công!");
+    const payload = {
+      title: formData.title,
+      type: formData.type,
+      issuingAgency: formData.agency || "Chính phủ",
+      issueDate: formData.date ? formData.date + "T00:00:00" : new Date().toISOString().split('T')[0] + "T00:00:00",
+      status: formData.status,
+      categoryId: Number(formData.categoryId),
+      content: formData.content || "",
+      link: formData.link || ""
+    };
+
+    try {
+      if (editingId) {
+        await apiFetch(`/api/legal-documents/${editingId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        showToast("Đã cập nhật Văn bản thành công!");
+      } else {
+        await apiFetch("/api/legal-documents", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        showToast("Đã lưu Văn bản thành công!");
+      }
+      setShowModal(false);
+      fetchData(currentPage);
+    } catch (err) {
+      showToast(err.message || "Lỗi khi lưu Văn bản.");
     }
-    setShowModal(false);
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (confirm("Bạn có chắc muốn xóa văn bản này?")) {
-      setDocuments(documents.filter(d => d.id !== id));
-      showToast("Đã xóa văn bản!");
+      try {
+        await apiFetch(`/api/legal-documents/${id}`, { method: "DELETE" });
+        showToast("Đã xóa văn bản!");
+        fetchData(currentPage);
+      } catch (err) {
+        showToast(err.message || "Lỗi khi xóa Văn bản.");
+      }
     }
   };
 
@@ -85,19 +146,46 @@ export default function DocumentsPage() {
         </button>
       </div>
 
-      <div className="card" style={{ zIndex: 1 }}>
+      <div className="grid grid-cols-3 gap-6" style={{ marginBottom: "2rem" }}>
+        {[
+          { title: "Tổng số Văn bản", value: pageData.totalElements.toString(), color: "#10B981", icon: FileText },
+          { title: "Xem nhiều nhất", value: mostViewedDoc || "Chưa có dữ liệu", color: "#3B82F6", icon: TrendingUp },
+          { title: "Còn hiệu lực", value: totalActive.toString(), color: "#F59E0B", icon: CheckCircle }
+        ].map((stat, idx) => {
+          const Icon = stat.icon;
+          return (
+            <div key={idx} className="card" style={{ padding: "1.5rem" }}>
+              <div className="flex justify-between items-center" style={{ marginBottom: "1rem" }}>
+                <span className="text-muted font-medium text-sm">{stat.title}</span>
+                <div style={{ backgroundColor: `${stat.color}15`, color: stat.color, padding: "0.5rem", borderRadius: "var(--radius-md)" }}>
+                  <Icon size={20} />
+                </div>
+              </div>
+              <div className={idx === 1 ? "text-xl font-bold truncate" : "text-2xl font-bold"} style={{ color: 'var(--foreground)' }} title={stat.value}>{stat.value}</div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="card" style={{ zIndex: 1, paddingBottom: "1rem" }}>
         <div className="flex justify-between items-center" style={{ marginBottom: "1.5rem" }}>
-          {/* Filters mockup */}
           <div className="flex items-center gap-4">
              <div className="flex items-center gap-2" style={{ width: "300px", position: "relative" }}>
                  <Search size={18} color="var(--text-muted)" style={{ position: "absolute", left: "12px" }} />
-                 <input type="text" placeholder="Tìm kiếm văn bản..." style={{ width: "100%", paddingLeft: "36px" }} />
+                 <input 
+                   type="text" 
+                   placeholder="Nhập & Enter để tìm kiếm..." 
+                   style={{ width: "100%", paddingLeft: "36px" }} 
+                   value={searchTerm}
+                   onChange={e => setSearchTerm(e.target.value)}
+                   onKeyDown={handleSearch}
+                 />
              </div>
           </div>
-          <button className="btn-secondary"><Filter size={16} /> Bộ lọc nâng cao</button>
+          <button className="btn-secondary" onClick={() => { setCurrentPage(0); fetchData(0); }}><Filter size={16} /> Lọc kết quả</button>
         </div>
 
-        <div className="table-container">
+        <div className="table-container" style={{ minHeight: "450px" }}>
           <table className="data-table">
             <thead>
               <tr>
@@ -107,19 +195,23 @@ export default function DocumentsPage() {
                 <th>Cơ quan ban hành</th>
                 <th>Ngày ban hành</th>
                 <th>Tình trạng</th>
-                <th style={{ width: "100px", textAlign: "right" }}>Hành động</th>
+                <th style={{ width: "130px", textAlign: "right" }}>Hành động</th>
               </tr>
             </thead>
             <tbody>
-              {documents.map((item) => (
+              {loading ? (
+                <tr><td colSpan="7" className="text-center py-4">Đang tải dữ liệu...</td></tr>
+              ) : pageData.content.length === 0 ? (
+                <tr><td colSpan="7" className="text-center py-4">Chưa có văn bản nào.</td></tr>
+              ) : pageData.content.map((item) => (
                 <tr key={item.id}>
                   <td>#{item.id}</td>
                   <td className="font-medium">
                     <div style={{ paddingRight: "1rem" }}>{item.title}</div>
                   </td>
                   <td><span className="badge badge-blue" style={{ fontWeight: 500, backgroundColor: "#E0F2FE", color: "#0369A1" }}>{item.type}</span></td>
-                  <td>{item.agency}</td>
-                  <td className="text-muted">{item.date}</td>
+                  <td>{item.issuingAgency}</td>
+                  <td className="text-muted">{item.issueDate ? item.issueDate.split('T')[0] : ""}</td>
                   <td>
                     <span className={`badge ${item.status ? 'badge-success' : 'badge-warning'}`}>
                       {item.status ? "Còn hiệu lực" : "Hết hiệu lực"}
@@ -127,6 +219,11 @@ export default function DocumentsPage() {
                   </td>
                   <td>
                     <div className="flex gap-2 justify-end">
+                      {item.link && (
+                        <a href={item.link} target="_blank" rel="noopener noreferrer" className="btn-icon" title="Xem nguồn">
+                          <FileText size={16} />
+                        </a>
+                      )}
                       <button className="btn-icon" onClick={() => handleOpenModal(item)}><Edit size={16} /></button>
                       <button className="btn-icon danger" onClick={() => handleDelete(item.id)}><Trash2 size={16} /></button>
                     </div>
@@ -136,6 +233,52 @@ export default function DocumentsPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Controls */}
+        {!loading && pageData.totalPages > 1 && (
+          <div className="flex justify-between items-center" style={{ marginTop: "1.5rem", padding: "0 1rem" }}>
+            <span className="text-sm text-muted">
+              Đang hiển thị {pageData.number * 10 + 1} - {Math.min((pageData.number + 1) * 10, pageData.totalElements)} trong số {pageData.totalElements} kết quả
+            </span>
+            <div className="flex items-center gap-2">
+              <button 
+                className="btn-secondary" 
+                style={{ padding: "0.5rem" }} 
+                disabled={pageData.number === 0}
+                onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              
+              {/* Simple page numbers */}
+              {Array.from({ length: pageData.totalPages }).map((_, i) => (
+                <button
+                  key={i}
+                  className={pageData.number === i ? "btn-primary" : "btn-secondary"}
+                  style={{ 
+                    padding: "0.25rem 0.75rem", 
+                    minWidth: "32px", 
+                    border: pageData.number === i ? "none" : "",
+                    backgroundColor: pageData.number === i ? "var(--primary-color)" : "transparent",
+                    color: pageData.number === i ? "white" : "var(--text-heading)"
+                  }}
+                  onClick={() => setCurrentPage(i)}
+                >
+                  {i + 1}
+                </button>
+              ))}
+
+              <button 
+                className="btn-secondary" 
+                style={{ padding: "0.5rem" }}
+                disabled={pageData.number >= pageData.totalPages - 1}
+                onClick={() => setCurrentPage(p => Math.min(pageData.totalPages - 1, p + 1))}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {showModal && (
@@ -178,16 +321,23 @@ export default function DocumentsPage() {
                   <label className="text-sm font-medium" style={{ display: "block", marginBottom: "0.5rem" }}>Danh mục phân loại (CategoryId)</label>
                   <select className="w-full" value={formData.categoryId} onChange={e => setFormData({...formData, categoryId: e.target.value})}>
                     <option value="">-- Chọn danh mục --</option>
-                    <option value="1">1 - Luật Hình Sự</option>
-                    <option value="2">2 - Luật Dân Sự</option>
+                    {categories.map(cat => (
+                      <option key={cat.id} value={cat.id}>{cat.id} - {cat.name}</option>
+                    ))}
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="text-sm font-medium" style={{ display: "block", marginBottom: "0.5rem" }}>Nội dung văn bản (Content)</label>
-                <textarea className="w-full" rows="6" placeholder="Quy định xử phạt vi phạm hành chính..."
+                <textarea className="w-full" rows="4" placeholder="Quy định xử phạt vi phạm hành chính..."
                   value={formData.content} onChange={e => setFormData({...formData, content: e.target.value})}></textarea>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium" style={{ display: "block", marginBottom: "0.5rem" }}>Đường dẫn nguồn (Link)</label>
+                <input type="text" className="w-full" placeholder="https://thuvienphapluat.vn/..." 
+                  value={formData.link} onChange={e => setFormData({...formData, link: e.target.value})} />
               </div>
 
               <div className="flex items-center gap-2" style={{ marginTop: "0.5rem" }}>

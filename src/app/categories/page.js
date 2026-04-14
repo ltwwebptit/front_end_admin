@@ -1,15 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Plus, Edit, Trash2, CheckCircle } from "lucide-react";
+import { apiFetch } from "@/utils/api";
 
 export default function CategoriesPage() {
-  const [categories, setCategories] = useState([
-    { id: 1, name: "Luật Hình Sự" },
-    { id: 2, name: "Luật Dân Sự" },
-    { id: 3, name: "Luật Kinh Tế" },
-    { id: 4, name: "Luật Hành Chính" },
-  ]);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchCategories();
+  }, []);
+
+  const fetchCategories = async () => {
+    setLoading(true);
+    try {
+      const data = await apiFetch("/api/legal-categories", { method: "GET" });
+      setCategories(data || []);
+    } catch (err) {
+      showToast(err.message || "Lỗi tải Danh mục");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const [formName, setFormName] = useState("");
   const [editingId, setEditingId] = useState(null);
@@ -20,26 +33,32 @@ export default function CategoriesPage() {
     setEditingId(cat.id);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!formName) {
       alert("Vui lòng nhập tên danh mục!");
       return;
     }
     
-    if (editingId) {
-      setCategories(categories.map(c => c.id === editingId ? { ...c, name: formName } : c));
-      showToast("Đã cập nhật Danh mục!");
-    } else {
-      const newCategory = {
-        id: categories.length ? Math.max(...categories.map(c => c.id)) + 1 : 1,
-        name: formName
-      };
-      setCategories([...categories, newCategory]);
-      showToast("Đã lưu Danh mục thành công!");
+    try {
+      if (editingId) {
+        await apiFetch(`/api/legal-categories/${editingId}`, {
+          method: "PUT",
+          body: JSON.stringify({ name: formName }),
+        });
+        showToast("Đã cập nhật Danh mục!");
+      } else {
+        await apiFetch("/api/legal-categories", {
+          method: "POST",
+          body: JSON.stringify({ name: formName }),
+        });
+        showToast("Đã lưu Danh mục thành công!");
+      }
+      setFormName("");
+      setEditingId(null);
+      fetchCategories();
+    } catch (err) {
+      showToast(err.message || "Có lỗi xảy ra khi lưu.");
     }
-    
-    setFormName("");
-    setEditingId(null);
   };
 
   const handleClear = () => {
@@ -47,11 +66,16 @@ export default function CategoriesPage() {
     setEditingId(null);
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (confirm("Xóa danh mục pháp lý này?")) {
-      setCategories(categories.filter(c => c.id !== id));
-      if (editingId === id) handleClear();
-      showToast("Đã xóa danh mục!");
+      try {
+        await apiFetch(`/api/legal-categories/${id}`, { method: "DELETE" });
+        if (editingId === id) handleClear();
+        showToast("Đã xóa danh mục!");
+        fetchCategories();
+      } catch (err) {
+        showToast(err.message || "Có lỗi khi xóa.");
+      }
     }
   };
 
@@ -81,7 +105,11 @@ export default function CategoriesPage() {
                 </tr>
               </thead>
               <tbody>
-                {categories.map((item) => (
+                {loading ? (
+                  <tr><td colSpan="3" className="text-center py-4">Đang tải dữ liệu...</td></tr>
+                ) : categories.length === 0 ? (
+                  <tr><td colSpan="3" className="text-center py-4">Chưa có danh mục nào.</td></tr>
+                ) : categories.map((item) => (
                   <tr key={item.id} style={{ backgroundColor: editingId === item.id ? '#DBEAFE' : 'transparent' }}>
                     <td>#{item.id}</td>
                     <td className="font-medium">{item.name}</td>

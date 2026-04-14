@@ -4,10 +4,14 @@ import { useState, useRef, useEffect } from "react";
 import { Bell, User, LogOut, Settings, Key, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 
-export default function Topbar() {
+export default function Topbar({ profile }) {
   const [showNotif, setShowNotif] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const router = useRouter();
+  
+  const displayName = profile?.fullname || profile?.username || "Admin User";
+  const displayEmail = profile?.email || "admin@example.com";
+  const displayRole = profile?.rolename === "ADMIN" ? "Quản trị viên" : (profile?.rolename || "Admin");
 
   const notifRef = useRef(null);
   const profileRef = useRef(null);
@@ -96,8 +100,8 @@ export default function Topbar() {
             }}
           >
             <div className="flex flex-col" style={{ alignItems: "flex-end" }}>
-              <span className="text-sm font-semibold">Admin User</span>
-              <span className="text-xs text-muted">Superadmin</span>
+              <span className="text-sm font-semibold">{displayName}</span>
+              <span className="text-xs text-muted">{displayRole}</span>
             </div>
             <div className="flex items-center justify-center" style={{ width: 36, height: 36, backgroundColor: "#DBEAFE", color: "var(--primary)", borderRadius: "var(--radius-full)" }}>
               <User size={18} />
@@ -107,8 +111,8 @@ export default function Topbar() {
           {showProfile && (
             <div className="card" style={{ position: "absolute", top: "110%", right: 0, width: "220px", padding: "0.5rem 0", zIndex: 50 }}>
               <div style={{ padding: "0.5rem 1rem", borderBottom: "1px solid var(--border-light)", marginBottom: "0.5rem" }}>
-                <p className="text-sm font-semibold">Admin User</p>
-                <p className="text-xs text-muted">admin@example.com</p>
+                <p className="text-sm font-semibold">{displayName}</p>
+                <p className="text-xs text-muted">{displayEmail}</p>
               </div>
               
               <div className="flex-col">
