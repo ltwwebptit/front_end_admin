@@ -87,7 +87,8 @@ export default function UsersPage() {
     const matchSearch =
       !searchTerm ||
       u.username?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email?.toLowerCase().includes(searchTerm.toLowerCase());
+      u.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      u.fullname?.toLowerCase().includes(searchTerm.toLowerCase());
     const matchRole = !roleFilter || u.rolename === roleFilter;
     return matchSearch && matchRole;
   });
@@ -147,6 +148,7 @@ export default function UsersPage() {
               <tr>
                 <th>ID</th>
                 <th>Username</th>
+                <th>Full Name</th>
                 <th>Email</th>
                 <th>Quyền (Role)</th>
                 <th>Hành động</th>
@@ -161,6 +163,7 @@ export default function UsersPage() {
                 <tr key={item.userId}>
                   <td>#{item.userId}</td>
                   <td className="font-medium">{item.username}</td>
+                  <td className="text-muted">{item.fullname || '---'}</td>
                   <td className="text-muted">{item.email}</td>
                   <td>
                     <span className={`badge ${item.rolename === 'ADMIN' ? 'badge-blue' : 'badge-success'}`}>
@@ -192,6 +195,11 @@ export default function UsersPage() {
               <div>
                 <label className="text-sm font-medium" style={{ display: "block", marginBottom: "0.5rem" }}>Username</label>
                 <input type="text" className="w-full text-muted" value={editModal.user.username} disabled style={{ backgroundColor: "#F1F5F9" }} />
+              </div>
+              
+              <div>
+                <label className="text-sm font-medium" style={{ display: "block", marginBottom: "0.5rem" }}>Họ và tên</label>
+                <input type="text" className="w-full text-muted" value={editModal.user.fullname || '---'} disabled style={{ backgroundColor: "#F1F5F9" }} />
               </div>
               
               <div>
