@@ -28,7 +28,6 @@ export default function Dashboard() {
       if (usersRes) setRecentUsers(usersRes.slice(0, 4)); // Get top 4 recent users
       
       if (requestsRes) {
-        // Filter pending requests and take top 3
         const pending = requestsRes.filter(r => r.status === 0 || r.status === null || r.status === undefined).slice(0, 3);
         setRecentRequests(pending);
       }
